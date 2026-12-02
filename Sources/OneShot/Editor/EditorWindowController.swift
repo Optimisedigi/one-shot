@@ -29,6 +29,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         window.canCopyImage = { [weak self] in
             guard let self else { return false }
+            return !self.canvasView.wantsTextCopy
+        }
+        window.canPaste = { [weak self] in
+            guard let self else { return false }
             return !self.canvasView.isEditingText
         }
         window.onCopy = { [weak self] in
@@ -59,6 +63,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 private final class EditorWindow: NSWindow {
     var onQuickSave: (() -> Void)?
     var canCopyImage: (() -> Bool)?
+    var canPaste: (() -> Bool)?
     var onCopy: (() -> Void)?
     var onPaste: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -96,7 +101,7 @@ private final class EditorWindow: NSWindow {
         }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command),
            event.charactersIgnoringModifiers?.lowercased() == "v",
-           canCopyImage?() == true {
+           canPaste?() == true {
             onPaste?()
             return true
         }

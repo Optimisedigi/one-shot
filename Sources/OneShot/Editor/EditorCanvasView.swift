@@ -72,9 +72,20 @@ final class EditorCanvasView: NSView {
     private static var textBackground: NSColor = TextAnnotationStyle.defaultBackgroundColor
     private var selectedAnnotationIndex: Int? {
         didSet {
+            explicitSelection = false
             onSelectionChange?(selectedAnnotationColor, selectedAnnotationBorderColor, selectedAnnotationWeight)
             updateSelectionToolbar()
         }
+    }
+    /// True only after the user clicks a shape to grab it. Shapes that are
+    /// auto-selected just because they were drawn, typed or pasted must not be
+    /// copy/paste targets, so Cmd-C right after creating one copies the
+    /// screenshot instead of duplicating the shape.
+    private var explicitSelection = false
+
+    private func selectExplicitly(_ index: Int) {
+        selectedAnnotationIndex = index
+        explicitSelection = true
     }
     /// Font/color toolbar shown above an already-committed text annotation
     /// whenever it's (re)selected, so it isn't only visible while first typing.
@@ -103,6 +114,13 @@ final class EditorCanvasView: NSView {
 
     var isEditingText: Bool {
         activeTextView != nil || activeNumberField != nil
+    }
+
+    // Cmd-C goes to the inline editor only when text in it is highlighted.
+    var wantsTextCopy: Bool {
+        if activeNumberField != nil { return true }
+        guard let textView = activeTextView else { return false }
+        return textView.selectedRange().length > 0
     }
 
     init(image: NSImage) {
@@ -155,7 +173,7 @@ final class EditorCanvasView: NSView {
         guard let point = imagePoint(from: event.locationInWindow) else { return }
         if let handleHit = resizeHandleHit(at: point) {
             recordUndoState()
-            selectedAnnotationIndex = handleHit.index
+            selectExplicitly(handleHit.index)
             dragMode = .resizing(
                 index: handleHit.index,
                 handle: handleHit.handle,
@@ -194,7 +212,7 @@ final class EditorCanvasView: NSView {
                 }
                 return
             }
-            selectedAnnotationIndex = annotationIndex
+            selectExplicitly(annotationIndex)
             recordUndoState()
             dragMode = .moving(index: annotationIndex, offset: moveOffset(for: annotation, at: point))
             needsDisplay = true
@@ -280,7 +298,7 @@ final class EditorCanvasView: NSView {
                 return
             }
         case .moving(let index, _), .resizing(let index, _, _, _):
-            selectedAnnotationIndex = index
+            selectExplicitly(index)
         }
     }
 
@@ -358,7 +376,8 @@ final class EditorCanvasView: NSView {
         undoStack.append(annotations)
     }
 
-    /// Cmd-C: duplicate the selected shape, or copy the screenshot if nothing is selected.
+    /// Cmd-C: duplicate the clicked shape, or copy the screenshot when no
+    /// shape was explicitly selected (just having drawn one doesn't count).
     func copySelectionOrImage() {
         if copySelectedAnnotation() { return }
         copyToClipboard()
@@ -366,7 +385,8 @@ final class EditorCanvasView: NSView {
 
     @discardableResult
     func copySelectedAnnotation() -> Bool {
-        guard let selectedAnnotationIndex, annotations.indices.contains(selectedAnnotationIndex) else { return false }
+        guard explicitSelection,
+              let selectedAnnotationIndex, annotations.indices.contains(selectedAnnotationIndex) else { return false }
         copiedAnnotation = annotations[selectedAnnotationIndex]
         pasteCount = 0
         return true
